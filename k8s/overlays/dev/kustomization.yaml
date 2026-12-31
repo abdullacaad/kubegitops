@@ -11,6 +11,8 @@ images:
     newTag: dev
   - name: ghcr.io/abdullacaad/kubegitops-frontend
     newTag: dev
+  - name: ghcr.io/abdullacaad/kubegitops-dashboard
+    newTag: dev
 replicas:
   - name: api
     count: 1

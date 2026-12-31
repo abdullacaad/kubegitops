@@ -31,8 +31,7 @@ from pathlib import Path
 path = Path(sys.argv[1])
 tag = sys.argv[2]
 content = path.read_text(encoding="utf-8")
-updated = re.sub(r'(newTag:\s*)("?[^"
-]+"?)', rf'\g<1>"{tag}"', content)
+updated = re.sub(r'(newTag:\s*)("?[^"\s]+"?)', rf'\g<1>"{tag}"', content)
 if updated == content:
     sys.exit("No newTag entries updated")
 path.write_text(updated, encoding="utf-8")

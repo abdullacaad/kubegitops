@@ -11,6 +11,8 @@ images:
     newTag: "0.1.0"
   - name: ghcr.io/abdullacaad/kubegitops-frontend
     newTag: "0.1.0"
+  - name: ghcr.io/abdullacaad/kubegitops-dashboard
+    newTag: "0.1.0"
 replicas:
   - name: api
     count: 3

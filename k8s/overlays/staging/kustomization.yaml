@@ -11,6 +11,8 @@ images:
     newTag: staging
   - name: ghcr.io/abdullacaad/kubegitops-frontend
     newTag: staging
+  - name: ghcr.io/abdullacaad/kubegitops-dashboard
+    newTag: staging
 replicas:
   - name: api
     count: 2
