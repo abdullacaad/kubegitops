@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KubeGitOps</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>KubeGitOps</h1>
+      <p class="subtitle">Local GitOps platform control plane (Step 1)</p>
+    </header>
+
+    <section class="card">
+      <h2>Add Item</h2>
+      <form id="item-form">
+        <input id="item-name" type="text" placeholder="e.g. sync-staging-app" required />
+        <button type="submit">Create</button>
+      </form>
+      <p id="status" class="status"></p>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Items</h2>
+        <button id="refresh-btn" type="button" class="secondary">Refresh</button>
+      </div>
+      <ul id="items-list"></ul>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
