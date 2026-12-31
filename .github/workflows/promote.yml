@@ -1,0 +1,73 @@
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment overlay
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+      image_tag:
+        description: Image tag to promote (e.g. sha or 0.1.0)
+        required: true
+        type: string
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  auto-promote-dev:
+    if: >
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      !contains(github.event.workflow_run.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Promote dev overlay to CI SHA
+        env:
+          SHA_TAG: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          bash scripts/promote.sh dev "${SHA_TAG}"
+          if git diff --quiet; then
+            echo "No overlay changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add k8s/overlays/dev/kustomization.yaml
+          git commit -m "chore(promote): dev -> ${SHA_TAG} [skip ci]"
+          git push origin main
+
+  manual-promote:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Promote target overlay
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          bash scripts/promote.sh "${TARGET_ENV}" "${IMAGE_TAG}"
+          if git diff --quiet; then
+            echo "No overlay changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "k8s/overlays/${TARGET_ENV}/kustomization.yaml"
+          git commit -m "chore(promote): ${TARGET_ENV} -> ${IMAGE_TAG} [skip ci]"
+          git push origin main
