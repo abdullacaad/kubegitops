@@ -1,0 +1,64 @@
+groups:
+  - name: kubegitops.rules
+    rules:
+      - alert: ApiDown
+        expr: up{job="kubegitops-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "KubeGitOps API target is down"
+          description: "Prometheus cannot scrape /metrics from kubegitops-api for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(kubegitops_api_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(kubegitops_api_http_requests_total[5m])), 1)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API 5xx error rate"
+          description: "API 5xx ratio exceeded 5% (note: status label may be absent until added to API metrics)."
+
+      - alert: HighLatency
+        # Placeholder rule: histogram/summary latency metric is not yet exported by FastAPI /metrics.
+        expr: vector(0) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API latency (placeholder)"
+          description: "Placeholder alert; add http_request_duration_seconds histogram to enable real latency alerting."
+
+      - alert: WorkerDown
+        expr: up{job="kubegitops-worker"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "KubeGitOps worker health endpoint unreachable"
+          description: "Worker target has been down for more than 1 minute."
+
+      - alert: PodCrashLooping
+        # Requires kube-state-metrics in the cluster to expose kube_pod_container_status_waiting_reason.
+        expr: max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pod is CrashLoopBackOff"
+          description: "A container is in CrashLoopBackOff (requires kube-state-metrics)."
+
+      - alert: HpaMaxed
+        # Requires kube-state-metrics / metrics-server HPA metrics.
+        expr: kube_horizontalpodautoscaler_status_current_replicas >= kube_horizontalpodautoscaler_spec_max_replicas
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API HPA at max replicas"
+          description: "HorizontalPodAutoscaler has remained at maxReplicas for 5 minutes."
