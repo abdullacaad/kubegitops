@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubegitops-config
+  namespace: kubegitops
+data:
+  APP_ENV: "base"
+  LOG_LEVEL: "INFO"
+  QUEUE_FILE: "/data/queue/jobs.jsonl"
+  HEARTBEAT_FILE: "/tmp/worker.heartbeat"
+  POLL_INTERVAL_SECONDS: "2"
+  HEALTH_PORT: "8081"
+  API_PORT: "8000"
