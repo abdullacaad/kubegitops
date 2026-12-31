@@ -7,7 +7,7 @@ run() { echo; echo "==> $1"; shift; if "$@"; then echo "PASS"; PASS=$((PASS+1));
 skip() { echo; echo "==> $1"; echo "WARNING: $2 not installed; skipping." >&2; SKIP=$((SKIP+1)); }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-if have python3; then run "pytest" python3 -m pytest services/api/tests services/worker/tests -q; else skip pytest python3; fi
+if have python3; then run "pytest" python3 -m pytest services/api/tests services/worker/tests services/dashboard/tests -q; else skip pytest python3; fi
 if have ruff; then run "ruff" ruff check services/api services/worker; else skip ruff ruff; fi
 if have yamllint; then run "yamllint" yamllint -c .yamllint.yml .github/workflows k8s argocd observability docker-compose.yml docker-compose.observability.yml; else skip yamllint yamllint; fi
 if have helm; then
