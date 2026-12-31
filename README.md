@@ -1,0 +1,94 @@
+# KubeGitOps
+
+[![CI](https://github.com/abdullacaad/kubegitops/actions/workflows/ci.yml/badge.svg)](https://github.com/abdullacaad/kubegitops/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+A full GitOps platform on free/local tooling only (kind/minikube, no paid cloud): three microservices, Helm + Kustomize, Argo CD app-of-apps, GitHub Actions CI with Trivy scanning and GHCR publishing, image-tag promotion across dev/staging/prod, and Prometheus/Grafana/Alertmanager observability.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    User --> Ingress[Ingress NGINX kubegitops.local]
+    Ingress --> Frontend[Frontend nginx :8080]
+    Ingress -->|/api| API[API FastAPI :8000]
+    Frontend -->|/api proxy| API
+    Worker[Worker Python :8081] --> Queue[(Queue / simulated jobs)]
+    Git[GitHub] --> Argo[Argo CD]
+    Argo --> K8s[kind cluster: dev / staging / prod]
+    Actions[GitHub Actions] --> GHCR[GHCR images]
+    Actions -->|promote tag| Git
+    Prometheus --> API
+    Grafana --> Prometheus
+```
+
+## Scope checklist
+
+- [x] Sample microservices: API, worker, frontend with Dockerfiles
+- [x] Kubernetes manifests + Helm chart, Kustomize overlays dev/staging/prod
+- [x] Argo CD Application/ApplicationSet, app-of-apps, sync policies, rollback procedure
+- [x] GitHub Actions CI: lint, test, build, Trivy scan, GHCR push, GitOps promotion
+- [x] Ingress, ConfigMaps, example-only Secret + sealed/external-secrets docs, namespaces, limits, probes, HPA, NetworkPolicy
+- [x] Prometheus + Grafana dashboard/alerts, structured JSON logging
+- [x] One-command kind bootstrap, verify, teardown scripts; Makefile
+- [x] Tests/validation: unit tests, helm lint/template, kustomize rendering, CI checks
+- [x] README, architecture and runbook docs
+
+## Quickstart
+
+Docker Compose:
+
+```bash
+make compose-up
+curl http://localhost:8000/health
+# frontend http://localhost:8080
+make obs-up   # Prometheus :9090, Grafana :3000, Alertmanager :9093
+make compose-down
+```
+
+Kubernetes on kind:
+
+```bash
+./scripts/validate.sh
+make kind-up        # bootstrap kind + ingress-nginx
+make argocd-apply   # after installing Argo CD, see docs/argocd.md
+make verify
+make kind-down
+```
+
+## Repository tree
+
+```text
+services/{api,worker,frontend}/   microservices + Dockerfiles + tests
+charts/kubegitops/                Helm chart + per-env values
+k8s/base/                         base manifests
+k8s/overlays/{dev,staging,prod}/  Kustomize overlays
+k8s/monitoring/                   Prometheus/Grafana/Alertmanager manifests
+argocd/                           AppProject, Applications, ApplicationSet, app-of-apps
+.github/workflows/                ci.yml, promote.yml
+observability/                    Prometheus rules, Grafana dashboard/provisioning
+kind/  scripts/                   cluster config; bootstrap/verify/teardown/promote/validate
+docs/                             architecture, runbook, argocd, ci-cd, observability, secrets
+```
+
+## Testing and validation
+
+```bash
+python -m pytest services/api/tests services/worker/tests -q   # 10 tests
+make lint
+./scripts/validate.sh   # pytest, ruff, yamllint, helm, kustomize; skips missing tools
+```
+
+## Docs
+
+- [Architecture](docs/architecture.md) · [Runbook](docs/runbook.md) · [Argo CD](docs/argocd.md)
+- [CI/CD and promotion](docs/ci-cd.md) · [Observability](docs/observability.md) · [Secrets](docs/secrets.md)
+- [Progress](PROGRESS.md) · [Contributing](CONTRIBUTING.md)
+
+## Honest limitations
+
+Verified locally: 10 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, dashboard JSON validity. Not yet verified on a live cluster: Argo CD sync, ingress routing, HPA scaling (needs metrics-server), Prometheus target discovery and alert firing, GHCR image pulls. The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).

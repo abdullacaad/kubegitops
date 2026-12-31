@@ -1,0 +1,100 @@
+services:
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    container_name: kubegitops-api
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      QUEUE_FILE: /data/queue/jobs.jsonl
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - queue_data:/data/queue
+    networks:
+      - kubegitops
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 64M
+
+  worker:
+    build:
+      context: ./services/worker
+      dockerfile: Dockerfile
+    container_name: kubegitops-worker
+    environment:
+      APP_ENV: local
+      LOG_LEVEL: INFO
+      QUEUE_FILE: /data/queue/jobs.jsonl
+      HEARTBEAT_FILE: /tmp/worker.heartbeat
+      POLL_INTERVAL_SECONDS: "2"
+      HEALTH_PORT: "8081"
+    volumes:
+      - queue_data:/data/queue
+    networks:
+      - kubegitops
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+        reservations:
+          cpus: "0.10"
+          memory: 32M
+
+  frontend:
+    build:
+      context: ./services/frontend
+      dockerfile: Dockerfile
+    container_name: kubegitops-frontend
+    ports:
+      - "8080:8080"
+    networks:
+      - kubegitops
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+        reservations:
+          cpus: "0.05"
+          memory: 16M
+
+networks:
+  kubegitops:
+    name: kubegitops-net
+    driver: bridge
+
+volumes:
+  queue_data:
