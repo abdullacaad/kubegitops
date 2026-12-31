@@ -1,0 +1,18 @@
+namespace: kubegitops-dev
+config:
+  APP_ENV: "dev"
+  LOG_LEVEL: "DEBUG"
+api:
+  replicas: 1
+  image:
+    tag: "dev"
+worker:
+  replicas: 1
+  image:
+    tag: "dev"
+frontend:
+  replicas: 1
+  image:
+    tag: "dev"
+ingress:
+  host: dev.kubegitops.local

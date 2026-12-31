@@ -1,0 +1,42 @@
+namespace: kubegitops-prod
+config:
+  APP_ENV: "prod"
+  LOG_LEVEL: "WARNING"
+api:
+  replicas: 3
+  image:
+    tag: "0.1.0"
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      cpu: "1000m"
+      memory: "512Mi"
+  hpa:
+    minReplicas: 3
+    maxReplicas: 10
+worker:
+  replicas: 2
+  image:
+    tag: "0.1.0"
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+frontend:
+  replicas: 2
+  image:
+    tag: "0.1.0"
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "64Mi"
+    limits:
+      cpu: "500m"
+      memory: "128Mi"
+ingress:
+  host: kubegitops.local
