@@ -4,7 +4,7 @@ help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
 
 test: ## Run unit tests for api and worker
-	pytest services/api/tests services/worker/tests -v
+	pytest services/api/tests services/worker/tests services/dashboard/tests -v
 
 lint: ## Run ruff and yamllint checks
 	ruff check services/api services/worker

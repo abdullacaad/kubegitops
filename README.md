@@ -3,7 +3,7 @@
 [![CI](https://github.com/abdullacaad/kubegitops/actions/workflows/ci.yml/badge.svg)](https://github.com/abdullacaad/kubegitops/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A full GitOps platform on free/local tooling only (kind/minikube, no paid cloud): three microservices, Helm + Kustomize, Argo CD app-of-apps, GitHub Actions CI with Trivy scanning and GHCR publishing, image-tag promotion across dev/staging/prod, and Prometheus/Grafana/Alertmanager observability.
+A full GitOps platform on free/local tooling only (kind/minikube, no paid cloud): three microservices plus a Streamlit dashboard, Helm + Kustomize, Argo CD app-of-apps, GitHub Actions CI with Trivy scanning and GHCR publishing, image-tag promotion across dev/staging/prod, and Prometheus/Grafana/Alertmanager observability.
 
 ## Architecture
 
@@ -33,6 +33,15 @@ flowchart LR
 - [x] One-command kind bootstrap, verify, teardown scripts; Makefile
 - [x] Tests/validation: unit tests, helm lint/template, kustomize rendering, CI checks
 - [x] README, architecture and runbook docs
+- [x] Streamlit GitOps dashboard (simulated data by default)
+
+## Dashboard
+
+![KubeGitOps Streamlit dashboard](docs/screenshots/dashboard.png)
+
+
+`docker compose up --build`, then open http://localhost:8501. It shows apps, workloads, alerts and sync events, **simulated by default**.
+It is wired into Compose, `k8s/base` and CI, not yet the Helm chart. Details: [services/dashboard/README.md](services/dashboard/README.md).
 
 ## Quickstart
 
@@ -59,7 +68,7 @@ make kind-down
 ## Repository tree
 
 ```text
-services/{api,worker,frontend}/   microservices + Dockerfiles + tests
+services/{api,worker,frontend,dashboard}/  services + Dockerfiles + tests
 charts/kubegitops/                Helm chart + per-env values
 k8s/base/                         base manifests
 k8s/overlays/{dev,staging,prod}/  Kustomize overlays
@@ -74,7 +83,7 @@ docs/                             architecture, runbook, argocd, ci-cd, observab
 ## Testing and validation
 
 ```bash
-python -m pytest services/api/tests services/worker/tests -q   # 10 tests
+python -m pytest services/api/tests services/worker/tests services/dashboard/tests -q   # 20 tests
 make lint
 ./scripts/validate.sh   # pytest, ruff, yamllint, helm, kustomize; skips missing tools
 ```
@@ -87,7 +96,7 @@ make lint
 
 ## Honest limitations
 
-Verified locally: 10 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, dashboard JSON validity. Not yet verified on a live cluster: Argo CD sync, ingress routing, HPA scaling (needs metrics-server), Prometheus target discovery and alert firing, GHCR image pulls. The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
+Verified locally: 20 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, dashboard JSON validity. Not yet verified on a live cluster: Argo CD sync, ingress routing, HPA scaling (needs metrics-server), Prometheus target discovery and alert firing, GHCR image pulls. The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
 
 ## Licence
 
