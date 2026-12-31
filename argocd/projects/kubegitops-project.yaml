@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: kubegitops
+  namespace: argocd
+spec:
+  description: KubeGitOps local GitOps platform project
+  sourceRepos:
+    - https://github.com/abdullacaad/kubegitops.git
+  destinations:
+    - namespace: kubegitops-dev
+      server: https://kubernetes.default.svc
+    - namespace: kubegitops-staging
+      server: https://kubernetes.default.svc
+    - namespace: kubegitops-prod
+      server: https://kubernetes.default.svc
+    - namespace: argocd
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  orphanedResources:
+    warn: true
