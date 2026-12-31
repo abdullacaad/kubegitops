@@ -1,0 +1,24 @@
+{{- if and .Values.api.enabled .Values.api.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ printf "%s-api-hpa" (include "kubegitops.fullname" .) | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "api"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ printf "%s-api" (include "kubegitops.fullname" .) | quote }}
+  minReplicas: {{ .Values.api.hpa.minReplicas }}
+  maxReplicas: {{ .Values.api.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.api.hpa.targetCPUUtilizationPercentage }}
+{{- end }}

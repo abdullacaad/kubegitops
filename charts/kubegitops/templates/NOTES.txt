@@ -1,0 +1,11 @@
+KubeGitOps has been installed into namespace {{ .Values.namespace }}.
+
+1. Check pods:
+   kubectl get pods -n {{ .Values.namespace }}
+
+2. Check ingress (add {{ .Values.ingress.host }} to /etc/hosts pointing to your cluster IP):
+   http://{{ .Values.ingress.host }}/
+   http://{{ .Values.ingress.host }}/api/items
+
+3. Port-forward quickly without ingress:
+   kubectl port-forward -n {{ .Values.namespace }} svc/{{ include "kubegitops.fullname" . }}-frontend 8080:8080

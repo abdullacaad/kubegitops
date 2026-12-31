@@ -1,0 +1,59 @@
+{{- if .Values.api.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-api" (include "kubegitops.fullname" .) | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "api"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: "api"
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  ports:
+    - name: http
+      port: {{ .Values.api.service.port }}
+      targetPort: http
+{{- end }}
+{{- if .Values.worker.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-worker" (include "kubegitops.fullname" .) | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "worker"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: "worker"
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  ports:
+    - name: health
+      port: {{ .Values.worker.service.port }}
+      targetPort: health
+{{- end }}
+{{- if .Values.frontend.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-frontend" (include "kubegitops.fullname" .) | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "frontend"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: "frontend"
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  ports:
+    - name: http
+      port: {{ .Values.frontend.service.port }}
+      targetPort: http
+{{- end }}
