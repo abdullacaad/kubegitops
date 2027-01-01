@@ -6,13 +6,13 @@ resources:
   - ../../base
 images:
   - name: ghcr.io/abdullacaad/kubegitops-api
-    newTag: "fdadd5f4ccf7c0f4105e96327875ef4db8caf618"
+    newTag: "8cb1c027a46bb6872513180a228f3791b31c96af"
   - name: ghcr.io/abdullacaad/kubegitops-worker
-    newTag: "fdadd5f4ccf7c0f4105e96327875ef4db8caf618"
+    newTag: "8cb1c027a46bb6872513180a228f3791b31c96af"
   - name: ghcr.io/abdullacaad/kubegitops-frontend
-    newTag: "fdadd5f4ccf7c0f4105e96327875ef4db8caf618"
+    newTag: "8cb1c027a46bb6872513180a228f3791b31c96af"
   - name: ghcr.io/abdullacaad/kubegitops-dashboard
-    newTag: "fdadd5f4ccf7c0f4105e96327875ef4db8caf618"
+    newTag: "8cb1c027a46bb6872513180a228f3791b31c96af"
 replicas:
   - name: api
     count: 1
