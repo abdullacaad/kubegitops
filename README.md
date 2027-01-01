@@ -97,7 +97,9 @@ make lint
 
 ## Honest limitations
 
-Verified locally: 20 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, dashboard JSON validity. Not yet verified on a live cluster: Argo CD sync, ingress routing, HPA scaling (needs metrics-server), Prometheus target discovery and alert firing, GHCR image pulls. The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
+Verified locally: 20 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, kubeconform strict validation, dashboard JSON validity.
+Verified on a real kind cluster in GitHub Actions ([Kind integration run #3](https://github.com/abdullacaad/kubegitops/actions/runs/53170471590), 1 Jan 2027): Argo CD app-of-apps sync (dev/staging automatic, prod manual), all four services running in dev/staging/prod, ingress and port-forward smoke tests, Prometheus scraping the API (`up=1`), and a bad-image rollback with GitOps auto-sync restored. Evidence is uploaded as a workflow artifact on each run; see [docs/flagship-sprint.md](docs/flagship-sprint.md).
+Still not verified: HPA scaling under load, alert firing, GHCR image pulls from a cluster (CI loads locally built images into kind), Grafana against live data. The dashboard still shows simulated data by default. The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
 
 ## Licence
 

@@ -54,7 +54,19 @@ real-cluster evidence runs in GitHub Actions instead.
   (dev/staging automatic, prod manual), rollouts in all environments,
   ingress + port-forward smoke tests, Prometheus up=1 scrape check,
   bad-image rollback demo, evidence artifact upload.
-- CI/kind-integration result on the pushed head: pending verification.
+- Verified green: CI run #30 and Kind integration run #3 on 1a54fd9
+  (https://github.com/abdullacaad/kubegitops/actions/runs/53170471590).
+  Real kind cluster in CI: Argo CD app-of-apps Synced/Healthy in dev,
+  staging and prod (prod manual sync), rollouts in all environments,
+  ingress + port-forward smoke tests passed, Prometheus up=1 for the dev
+  API, bad-image rollback demo passed with GitOps restored, evidence
+  artifact uploaded.
+- Two real bugs found by the cluster runs and fixed: (1) kind ingress host
+  ports 80/443 collide on GitHub runners, moved to 8080/8443; (2) all
+  environments shared ingress host kubegitops.local, rejected by the
+  ingress-nginx admission webhook for staging/prod — hosts are now
+  dev/staging/prod.kubegitops.local, and Argo CD ignores HPA-managed
+  Deployment replicas so scaling does not read as drift.
 Days 2-5: dashboard on real Argo CD/Kubernetes data + Helm dashboard,
 Grafana/alert firing + HPA load test, promotion end to end + policy
 hardening, evidence pack + README rewrite. Detail in docs/flagship-sprint.md.

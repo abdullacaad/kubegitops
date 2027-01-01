@@ -42,8 +42,11 @@ demonstrates a rollback. Evidence is uploaded as a workflow artifact.
       rollout checks in all three environments, ingress + port-forward
       smoke tests, Prometheus `up=1` scrape check, bad-image rollback
       demo with GitOps auto-sync paused and restored, evidence artifact
-- [ ] CI + kind-integration green on the pushed head (verify, fix, re-push
-      until green; only then update README limitations and post)
+- [x] CI + kind-integration green: CI run #30 and Kind integration run #3
+      on 1a54fd9, 1 Jan 2027
+      (https://github.com/abdullacaad/kubegitops/actions/runs/53170471590).
+      Argo CD Synced/Healthy in dev/staging/prod, smoke tests, Prometheus
+      up=1, rollback demo passed. README limitations updated to match.
 
 ## Day 2 — dashboard on real data
 
