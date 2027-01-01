@@ -1,0 +1,265 @@
+name: Kind integration (real cluster)
+
+# Flagship sprint: prove KubeGitOps on a REAL kind cluster in CI.
+# Builds the four service images, loads them into kind under the exact tags
+# the Kustomize overlays reference (dev/staging/0.1.0, imagePullPolicy
+# IfNotPresent), installs ingress-nginx + metrics-server + Argo CD, applies
+# the app-of-apps (Argo CD syncs dev/staging automatically from GitHub main;
+# prod is synced manually through the Application operation, as designed),
+# smoke-tests through ingress and port-forward, checks Prometheus is really
+# scraping the API, then demonstrates a bad-image rollback and restores
+# GitOps auto-sync. Evidence is uploaded as a workflow artifact.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/kind-integration.yml"
+      - "services/**"
+      - "k8s/**"
+      - "argocd/**"
+      - "kind/**"
+      - "scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kind-integration
+  cancel-in-progress: false
+
+env:
+  KIND_VERSION: v0.25.0
+  INGRESS_NGINX_VERSION: controller-v1.11.3
+  ARGOCD_VERSION: v2.13.3
+  METRICS_SERVER_VERSION: v0.7.2
+  IMAGE_PREFIX: ghcr.io/abdullacaad/kubegitops
+
+jobs:
+  kind-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kind
+        run: |
+          curl -fsSL -o /tmp/kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x /tmp/kind
+          sudo mv /tmp/kind /usr/local/bin/kind
+          kind version
+          kubectl version --client
+          docker version --format '{{.Server.Version}}'
+
+      - name: Build service images with overlay tags
+        run: |
+          set -euo pipefail
+          # Tag with every tag the overlays reference, plus this commit SHA:
+          # the Promote workflow rewrites the dev overlay to the CI SHA after
+          # CI passes, and Argo CD syncs main, so that tag must exist locally.
+          overlay_tags=$(grep -h 'newTag:' k8s/overlays/*/kustomization.yaml \
+            | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/' | sort -u)
+          echo "Overlay image tags: ${overlay_tags}"
+          for svc in api worker frontend dashboard; do
+            docker build -t "${IMAGE_PREFIX}-${svc}:dev" "services/${svc}"
+            for tag in staging 0.1.0 "${GITHUB_SHA}" ${overlay_tags}; do
+              docker tag "${IMAGE_PREFIX}-${svc}:dev" "${IMAGE_PREFIX}-${svc}:${tag}"
+            done
+          done
+          docker images "${IMAGE_PREFIX}-*" --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+
+      - name: Create kind cluster and load images
+        run: |
+          set -euo pipefail
+          kind create cluster --config kind/cluster-config.yaml --wait 120s
+          overlay_tags=$(grep -h 'newTag:' k8s/overlays/*/kustomization.yaml \
+            | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/' | sort -u)
+          for svc in api worker frontend dashboard; do
+            refs="${IMAGE_PREFIX}-${svc}:dev ${IMAGE_PREFIX}-${svc}:staging"
+            refs="${refs} ${IMAGE_PREFIX}-${svc}:0.1.0 ${IMAGE_PREFIX}-${svc}:${GITHUB_SHA}"
+            for tag in ${overlay_tags}; do refs="${refs} ${IMAGE_PREFIX}-${svc}:${tag}"; done
+            # shellcheck disable=SC2086
+            kind load docker-image --name kubegitops ${refs}
+          done
+          kubectl get nodes -o wide
+
+      - name: Install ingress-nginx and metrics-server
+        run: |
+          set -euo pipefail
+          kubectl apply -f "https://raw.githubusercontent.com/kubernetes/ingress-nginx/${INGRESS_NGINX_VERSION}/deploy/static/provider/kind/deploy.yaml"
+          kubectl wait --namespace ingress-nginx --for=condition=ready pod \
+            --selector=app.kubernetes.io/component=controller --timeout=240s
+          kubectl apply -f "https://github.com/kubernetes-sigs/metrics-server/releases/download/${METRICS_SERVER_VERSION}/components.yaml"
+          kubectl patch deployment metrics-server -n kube-system --type=json \
+            -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          kubectl rollout status deployment/metrics-server -n kube-system --timeout=240s
+
+      - name: Install Argo CD and apply app-of-apps
+        run: |
+          set -euo pipefail
+          kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply --server-side --force-conflicts -n argocd \
+            -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
+          kubectl rollout status deployment/argocd-server -n argocd --timeout=300s
+          kubectl rollout status deployment/argocd-repo-server -n argocd --timeout=300s
+          kubectl rollout status statefulset/argocd-application-controller -n argocd --timeout=300s
+          kubectl apply -f argocd/projects/kubegitops-project.yaml
+          kubectl apply -f argocd/app-of-apps.yaml
+
+      - name: Wait for Argo CD sync (prod synced manually, as designed)
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          prod_synced=false
+          while [ $SECONDS -lt $deadline ]; do
+            kubectl get applications -n argocd \
+              -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status \
+              --no-headers 2>/dev/null || true
+            if [ "$prod_synced" = false ] && kubectl get application kubegitops-prod -n argocd >/dev/null 2>&1; then
+              if kubectl patch application kubegitops-prod -n argocd --type merge \
+                   -p '{"operation":{"sync":{"syncOptions":["CreateNamespace=true"]}}}' >/dev/null 2>&1; then
+                echo "Triggered manual sync of kubegitops-prod"
+                prod_synced=true
+              fi
+            fi
+            ok=true
+            for app in kubegitops-app-of-apps kubegitops-dev kubegitops-staging kubegitops-prod; do
+              sync=$(kubectl get application "$app" -n argocd -o jsonpath='{.status.sync.status}' 2>/dev/null || echo Missing)
+              health=$(kubectl get application "$app" -n argocd -o jsonpath='{.status.health.status}' 2>/dev/null || echo Missing)
+              if [ "$sync" != "Synced" ] || [ "$health" != "Healthy" ]; then ok=false; fi
+            done
+            if [ "$ok" = true ]; then echo "All Argo CD applications Synced + Healthy"; exit 0; fi
+            sleep 15
+          done
+          echo "Timed out waiting for Argo CD applications" >&2
+          kubectl get applications -n argocd -o yaml || true
+          kubectl get pods -A || true
+          exit 1
+
+      - name: Verify workloads in all environments
+        run: |
+          set -euo pipefail
+          for env in dev staging prod; do
+            echo "=== kubegitops-${env} ==="
+            kubectl get deployments,pods,services,ingress,hpa -n "kubegitops-${env}" -o wide
+            for svc in api worker frontend dashboard; do
+              kubectl rollout status "deployment/${svc}-${env}" -n "kubegitops-${env}" --timeout=120s
+            done
+          done
+
+      - name: Smoke test via ingress and port-forward
+        run: |
+          set -euo pipefail
+          echo "--- ingress frontend (Host: kubegitops.local) ---"
+          curl -sf -H "Host: kubegitops.local" http://127.0.0.1/ -o /tmp/ingress-frontend.html
+          grep -qi "kubegitops" /tmp/ingress-frontend.html && echo "ingress frontend OK"
+          echo "--- ingress API items ---"
+          curl -sf -H "Host: kubegitops.local" http://127.0.0.1/api/items
+          echo
+          echo "--- port-forward api-dev health/ready/metrics ---"
+          kubectl port-forward -n kubegitops-dev svc/api-dev 18000:8000 >/tmp/pf-api.log 2>&1 &
+          pf_api=$!
+          kubectl port-forward -n kubegitops-dev svc/frontend-dev 18080:8080 >/tmp/pf-frontend.log 2>&1 &
+          pf_frontend=$!
+          trap 'kill $pf_api $pf_frontend 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:18000/health >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:18000/health; echo
+          curl -sf http://127.0.0.1:18000/ready; echo
+          curl -sf http://127.0.0.1:18000/metrics | grep kubegitops_api_http_requests_total | head -3
+          echo "--- frontend proxy to API (API_UPSTREAM fix) ---"
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:18080/health >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:18080/api/items; echo
+          echo "SMOKE TESTS PASSED"
+
+      - name: Deploy monitoring and verify Prometheus scraping
+        run: |
+          set -euo pipefail
+          kubectl apply -k k8s/monitoring
+          kubectl rollout status deployment/prometheus -n monitoring --timeout=240s
+          kubectl get pods -n monitoring -o wide
+          kubectl port-forward -n monitoring svc/prometheus 19090:9090 >/tmp/pf-prom.log 2>&1 &
+          pf_prom=$!
+          trap 'kill $pf_prom 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:19090/-/ready >/dev/null && break; sleep 2; done
+          # Prometheus scrapes every 15s; poll until the dev API target reports up=1.
+          deadline=$((SECONDS + 240))
+          while [ $SECONDS -lt $deadline ]; do
+            result=$(curl -sf -G http://127.0.0.1:19090/api/v1/query \
+              --data-urlencode 'query=up{job="kubegitops-api-dev"}' || true)
+            echo "$result"
+            if echo "$result" | grep -q '"value":\[[0-9.]*,"1"\]'; then
+              echo "Prometheus is scraping kubegitops-api-dev: up=1"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Prometheus never reported up=1 for kubegitops-api-dev" >&2
+          curl -sf http://127.0.0.1:19090/api/v1/targets || true
+          exit 1
+
+      - name: Rollback demo (bad image, then rollout undo, GitOps restored)
+        run: |
+          set -euo pipefail
+          echo "Pausing GitOps auto-sync (parent first, so it cannot revert the child patch)"
+          kubectl patch application kubegitops-app-of-apps -n argocd --type=json \
+            -p='[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+          kubectl patch application kubegitops-dev -n argocd --type=json \
+            -p='[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+          echo "Deploying a deliberately bad image to api-dev"
+          kubectl set image deployment/api-dev -n kubegitops-dev \
+            "api=${IMAGE_PREFIX}-api:does-not-exist"
+          sleep 45
+          kubectl get pods -n kubegitops-dev -l app.kubernetes.io/name=api
+          bad_state=$(kubectl get pods -n kubegitops-dev -l app.kubernetes.io/name=api \
+            -o jsonpath='{.items[*].status.containerStatuses[*].state.waiting.reason}')
+          echo "Bad pod waiting reason: ${bad_state}"
+          echo "$bad_state" | grep -Eq "ImagePullBackOff|ErrImagePull" \
+            && echo "Bad image confirmed failing" || echo "WARNING: bad image state not ImagePullBackOff yet"
+          echo "Rolling back"
+          kubectl rollout undo deployment/api-dev -n kubegitops-dev
+          kubectl rollout status deployment/api-dev -n kubegitops-dev --timeout=180s
+          kubectl get deployment api-dev -n kubegitops-dev \
+            -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
+          echo "Restoring GitOps auto-sync"
+          kubectl patch application kubegitops-dev -n argocd --type merge \
+            -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+          kubectl patch application kubegitops-app-of-apps -n argocd --type merge \
+            -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+          deadline=$((SECONDS + 300))
+          while [ $SECONDS -lt $deadline ]; do
+            sync=$(kubectl get application kubegitops-dev -n argocd -o jsonpath='{.status.sync.status}')
+            health=$(kubectl get application kubegitops-dev -n argocd -o jsonpath='{.status.health.status}')
+            echo "kubegitops-dev sync=${sync} health=${health}"
+            if [ "$sync" = "Synced" ] && [ "$health" = "Healthy" ]; then
+              echo "ROLLBACK DEMO PASSED: healthy again and back under GitOps control"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "kubegitops-dev did not return to Synced/Healthy after rollback" >&2
+          exit 1
+
+      - name: Collect evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          kubectl get nodes -o wide > evidence/nodes.txt 2>&1 || true
+          kubectl get applications -n argocd -o wide > evidence/argocd-applications.txt 2>&1 || true
+          kubectl get all -A -o wide > evidence/all-resources.txt 2>&1 || true
+          kubectl get ingress,hpa -A > evidence/ingress-hpa.txt 2>&1 || true
+          kubectl top pods -A > evidence/pod-metrics.txt 2>&1 || true
+          for env in dev staging prod; do
+            kubectl get pods -n "kubegitops-${env}" -o wide > "evidence/pods-${env}.txt" 2>&1 || true
+          done
+          kubectl get pods -n monitoring -o wide > evidence/pods-monitoring.txt 2>&1 || true
+          kubectl get events -A --sort-by=.lastTimestamp > evidence/events.txt 2>&1 || true
+          cat evidence/argocd-applications.txt evidence/pods-dev.txt || true
+
+      - name: Upload evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kind-integration-evidence
+          path: evidence/
+          retention-days: 30
