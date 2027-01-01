@@ -1,6 +1,7 @@
 # KubeGitOps
 
 [![CI](https://github.com/abdullacaad/kubegitops/actions/workflows/ci.yml/badge.svg)](https://github.com/abdullacaad/kubegitops/actions/workflows/ci.yml)
+[![Kind integration](https://github.com/abdullacaad/kubegitops/actions/workflows/kind-integration.yml/badge.svg)](https://github.com/abdullacaad/kubegitops/actions/workflows/kind-integration.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A full GitOps platform on free/local tooling only (kind/minikube, no paid cloud): three microservices plus a Streamlit dashboard, Helm + Kustomize, Argo CD app-of-apps, GitHub Actions CI with Trivy scanning and GHCR publishing, image-tag promotion across dev/staging/prod, and Prometheus/Grafana/Alertmanager observability.
@@ -92,7 +93,7 @@ make lint
 
 - [Architecture](docs/architecture.md) · [Runbook](docs/runbook.md) · [Argo CD](docs/argocd.md)
 - [CI/CD and promotion](docs/ci-cd.md) · [Observability](docs/observability.md) · [Secrets](docs/secrets.md)
-- [Progress](PROGRESS.md) · [Contributing](CONTRIBUTING.md)
+- [Flagship sprint](docs/flagship-sprint.md) · [Progress](PROGRESS.md) · [Contributing](CONTRIBUTING.md)
 
 ## Honest limitations
 

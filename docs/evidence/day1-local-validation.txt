@@ -1,0 +1,36 @@
+=== Day 1 local validation 2027-01-01T16:12:24Z ===
+-- pytest
+....................                                                     [100%]
+=============================== warnings summary ===============================
+../../../../tmp/venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /tmp/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+20 passed, 1 warning in 0.58s
+-- ruff
+All checks passed!
+-- yamllint
+yamllint-ok
+-- helm lint + template kubeconform
+==> Linting charts/kubegitops
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 11 resources found parsing stdin - Valid: 11, Invalid: 0, Errors: 0, Skipped: 0
+Summary: 11 resources found parsing stdin - Valid: 11, Invalid: 0, Errors: 0, Skipped: 0
+Summary: 11 resources found parsing stdin - Valid: 11, Invalid: 0, Errors: 0, Skipped: 0
+Summary: 11 resources found parsing stdin - Valid: 11, Invalid: 0, Errors: 0, Skipped: 0
+-- kustomize kubeconform
+k8s/base
+Summary: 17 resources found parsing stdin - Valid: 17, Invalid: 0, Errors: 0, Skipped: 0
+k8s/overlays/dev
+Summary: 17 resources found parsing stdin - Valid: 17, Invalid: 0, Errors: 0, Skipped: 0
+k8s/overlays/staging
+Summary: 17 resources found parsing stdin - Valid: 17, Invalid: 0, Errors: 0, Skipped: 0
+k8s/overlays/prod
+Summary: 17 resources found parsing stdin - Valid: 17, Invalid: 0, Errors: 0, Skipped: 0
+k8s/monitoring
+Summary: 10 resources found parsing stdin - Valid: 10, Invalid: 0, Errors: 0, Skipped: 0
+-- actionlint
+actionlint-ok

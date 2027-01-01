@@ -30,3 +30,31 @@ Not run: docker build, docker compose, Trivy, live cluster.
 ## Needs a real cluster (not claimed verified)
 Argo CD sync/reconciliation, ingress routing, HPA scaling (metrics-server), Prometheus scraping/alert firing, GHCR pulls, rollback on a live cluster.
 Dashboard pods on kind, its live Argo CD mode, the Docker image build and the updated GitHub Actions run are also unverified.
+
+## CI fix (31 Dec 2026 evening)
+Promote workflow failure root cause: literal newline inside the regex character class in scripts/promote.sh caused a Python SyntaxError. Fixed to `[^"\s]+`; dashboard image added to dev/staging/prod overlay image lists so promotion covers all four services. Verified promote.sh in a temporary git repo (dev overlay tags updated, exit 0). Pushed as fdadd5f. CI + Promote re-run pending verification.
+
+## Flagship Sprint Day 1 (1 Jan 2027)
+Started the ~5-day flagship sprint (plan: docs/flagship-sprint.md) to turn
+KubeGitOps into a real, verified deployment. The agent VM has no Docker, so
+kind cannot run there (proof: docs/evidence/day1-local-environment.txt);
+real-cluster evidence runs in GitHub Actions instead.
+- Downloaded kubectl v1.31.4 / helm v3.16.4 / kubeconform v0.6.7 / kind
+  v0.25.0 for local validation: 20 pytest passed, ruff clean, yamllint
+  clean, helm lint + template (11/11 kubeconform strict per values file),
+  kubectl kustomize base/dev/staging/prod (17/17 each) and monitoring
+  (10/10), actionlint clean. Log: docs/evidence/day1-local-validation.txt
+- Bug found and fixed: frontend nginx proxied to `api:8000` (Compose-only
+  DNS); in Kubernetes the service is api-dev/-staging/-prod. API_UPSTREAM
+  is now substituted at container start and set per overlay and in Helm.
+- scripts/bootstrap-kind.sh: pinned ingress-nginx controller-v1.11.3,
+  Argo CD v2.13.3 (server-side apply for CRDs), metrics-server v0.7.2.
+- New workflow .github/workflows/kind-integration.yml: real kind cluster in
+  CI, images built and loaded under overlay tags, Argo CD app-of-apps sync
+  (dev/staging automatic, prod manual), rollouts in all environments,
+  ingress + port-forward smoke tests, Prometheus up=1 scrape check,
+  bad-image rollback demo, evidence artifact upload.
+- CI/kind-integration result on the pushed head: pending verification.
+Days 2-5: dashboard on real Argo CD/Kubernetes data + Helm dashboard,
+Grafana/alert firing + HPA load test, promotion end to end + policy
+hardening, evidence pack + README rewrite. Detail in docs/flagship-sprint.md.

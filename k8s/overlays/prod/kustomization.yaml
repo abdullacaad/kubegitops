@@ -33,3 +33,19 @@ patches:
       - op: replace
         path: /data/LOG_LEVEL
         value: WARNING
+  - target:
+      kind: Deployment
+      name: frontend
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: frontend
+      spec:
+        template:
+          spec:
+            containers:
+              - name: frontend
+                env:
+                  - name: API_UPSTREAM
+                    value: api-prod.kubegitops-prod.svc.cluster.local:8000
