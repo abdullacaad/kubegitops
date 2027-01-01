@@ -48,7 +48,7 @@ kubectl port-forward -n kubegitops-dev svc/api 8000:8000
 kubectl port-forward -n argocd svc/argocd-server 8082:443   # https://localhost:8082
 kubectl get svc -A   # confirm exact service names/namespaces for grafana/prometheus
 ```
-Argo CD initial admin password: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d` — change it, delete the secret, never commit it. Ingress host `kubegitops.local` needs an `/etc/hosts` entry pointing at the cluster ingress.
+Argo CD initial admin password: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d` — change it, delete the secret, never commit it. Ingress hosts are per environment (`dev.kubegitops.local`, `staging.kubegitops.local`, `prod.kubegitops.local` — a shared host is rejected by the ingress-nginx admission webhook when more than one environment exists) and need `/etc/hosts` entries pointing at the cluster ingress (kind maps it to host port 8080).
 
 ## Promotion
 CI builds, scans (Trivy) and pushes images to GHCR with SHA tags. Promote a tested tag dev -> staging -> prod via the Promote workflow (Actions tab, choose environment + tag) or locally `./scripts/promote.sh staging <tag>`, review the overlay commit, let Argo CD sync, verify health before promoting further. See [ci-cd.md](ci-cd.md).
@@ -73,7 +73,7 @@ make obs-down
 | CrashLoopBackOff | `kubectl logs <pod> --previous` | Fix config/startup error |
 | Pending | `kubectl describe pod`, events | Resources/scheduling |
 | Argo OutOfSync/Degraded | `kubectl get applications -n argocd` | Review Git diff, sync, check probes/images |
-| Ingress unreachable | hosts entry, ingress-nginx pods | Fix `kubegitops.local` resolution |
+| Ingress unreachable | hosts entry, ingress-nginx pods | Fix the per-environment host resolution |
 | HPA not scaling | metrics-server installed? | Install metrics-server on kind |
 | Prometheus no targets | targets page, service labels/ports | Fix scrape config — see [observability.md](observability.md) |
 | Grafana no data | datasource URL | Verify Prometheus DNS |

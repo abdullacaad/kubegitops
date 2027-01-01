@@ -47,3 +47,10 @@ patches:
                 env:
                   - name: API_UPSTREAM
                     value: api-staging.kubegitops-staging.svc.cluster.local:8000
+  - target:
+      kind: Ingress
+      name: kubegitops
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: staging.kubegitops.local
