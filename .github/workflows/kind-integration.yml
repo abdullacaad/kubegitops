@@ -152,10 +152,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "--- ingress frontend (Host: kubegitops.local) ---"
-          curl -sf -H "Host: kubegitops.local" http://127.0.0.1/ -o /tmp/ingress-frontend.html
+          curl -sf -H "Host: kubegitops.local" http://127.0.0.1:8080/ -o /tmp/ingress-frontend.html
           grep -qi "kubegitops" /tmp/ingress-frontend.html && echo "ingress frontend OK"
           echo "--- ingress API items ---"
-          curl -sf -H "Host: kubegitops.local" http://127.0.0.1/api/items
+          curl -sf -H "Host: kubegitops.local" http://127.0.0.1:8080/api/items
           echo
           echo "--- port-forward api-dev health/ready/metrics ---"
           kubectl port-forward -n kubegitops-dev svc/api-dev 18000:8000 >/tmp/pf-api.log 2>&1 &
