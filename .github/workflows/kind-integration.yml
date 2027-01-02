@@ -148,6 +148,43 @@ jobs:
             done
           done
 
+      - name: Verify dashboard live cluster data (Flagship Day 2)
+        run: |
+          set -euo pipefail
+          echo "Dashboard pod reads real Argo CD + Kubernetes state via its"
+          echo "read-only ServiceAccount (in-cluster token, RBAC get/list only)."
+          kubectl exec -n kubegitops-dev deploy/dashboard-dev -- python -c '
+          import json, data
+          assert data.in_cluster(), "no ServiceAccount token mounted"
+          snap = data.fetch_cluster_snapshot("all")
+          print(json.dumps({k: snap[k] for k in ("apps", "workloads", "alerts")}, indent=2))
+          print("events:", len(snap["events"]))
+          assert snap["source"] == "kubernetes"
+          assert {a["env"] for a in snap["apps"]} == {"dev", "staging", "prod"}, snap["apps"]
+          assert all(a["sync"] == "Synced" and a["health"] == "Healthy" for a in snap["apps"])
+          assert len(snap["workloads"]) >= 12, snap["workloads"]
+          assert all(w["ready"].split("/")[0] == w["ready"].split("/")[1] for w in snap["workloads"])
+          print("DASHBOARD LIVE DATA VERIFIED")
+          ' | tee dashboard-live-summary.txt
+          grep -q "DASHBOARD LIVE DATA VERIFIED" dashboard-live-summary.txt
+
+      - name: Screenshot dashboard showing live data (evidence, best effort)
+        continue-on-error: true
+        run: |
+          set -x
+          kubectl port-forward -n kubegitops-dev svc/dashboard-dev 18501:8501 >/tmp/pf-dash.log 2>&1 &
+          pf_dash=$!
+          trap 'kill $pf_dash 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:18501/_stcore/health >/dev/null && break; sleep 2; done
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          echo "chrome: ${chrome:-none}"
+          if [ -n "$chrome" ]; then
+            "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+              --window-size=1600,1100 --virtual-time-budget=25000 \
+              --screenshot=dashboard-live.png http://127.0.0.1:18501/
+            ls -la dashboard-live.png
+          fi
+
       - name: Smoke test via ingress and port-forward
         run: |
           set -euo pipefail
@@ -254,6 +291,9 @@ jobs:
           done
           kubectl get pods -n monitoring -o wide > evidence/pods-monitoring.txt 2>&1 || true
           kubectl get events -A --sort-by=.lastTimestamp > evidence/events.txt 2>&1 || true
+          cp dashboard-live-summary.txt evidence/ 2>/dev/null || true
+          cp dashboard-live.png evidence/ 2>/dev/null || true
+          kubectl get clusterrole,clusterrolebinding -l app.kubernetes.io/name=dashboard > evidence/dashboard-rbac.txt 2>&1 || true
           cat evidence/argocd-applications.txt evidence/pods-dev.txt || true
 
       - name: Upload evidence artifact
