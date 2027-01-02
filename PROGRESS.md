@@ -102,3 +102,29 @@ documented as a limitation, ClusterIP/port-forward only).
   step; retest on next kind run).
 Days 3-5 next: Grafana/alert firing + HPA load, promotion + hardening,
 evidence pack. Detail in docs/flagship-sprint.md.
+
+## Flagship Sprint Day 3 (2 Jan 2027)
+Observability that fires. Claude drafted the verification design (first in
+rotation, no limit hit); names/timing adapted during integration.
+- Real gaps found and fixed: k8s Prometheus had no `alerting:` section (alerts
+  could never reach Alertmanager), and the Grafana dashboard JSON was never
+  mounted in-cluster (provider pointed at an empty directory). Dashboard JSON
+  now via configMapGenerator in k8s/monitoring (copy kept identical to the
+  Compose one by a test), Grafana provider path /etc/grafana/dashboards.
+- Kind workflow Day 3 steps: Grafana API search + datasource-proxy up=1 +
+  every panel query executes; forced ApiDown (pause auto-sync parent-first,
+  scale api-dev to zero, alert fires in Prometheus and arrives in
+  Alertmanager, restore to up=1); HPA load test (in-cluster curl loadgen
+  against svc/api-dev, ready replicas rise above the starting count,
+  hpa before/after in evidence artifact).
+- Failures first, fixed in-cycle: CI #40 Docker Hub 502 on the api image
+  build; Kind #10 Argo sync timeout — Promote had advanced main past the
+  workflow checkout, so dev pods pulled a tag never loaded into kind. The
+  workflow now also tags/loads image tags read from main HEAD overlays.
+- Verified: 32 pytest local (was 29), ruff clean, kubectl kustomize all
+  overlays/monitoring (11 kinds), helm lint, workflow shell syntax checked.
+  GitHub CI #41 + Promote #41 + Kind integration #11 all green on 58d5dd3
+  (https://github.com/abdullacaad/kubegitops/actions/runs/53272863155).
+  Alertmanager receiver is still null: delivery to Alertmanager is proven,
+  human notification is not.
+Days 4-5 next: promotion end-to-end + hardening, evidence pack.

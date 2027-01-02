@@ -88,7 +88,7 @@ docs/                             architecture, runbook, argocd, ci-cd, observab
 ## Testing and validation
 
 ```bash
-python -m pytest services/api/tests services/worker/tests services/dashboard/tests -q   # 29 tests
+python -m pytest services/api/tests services/worker/tests services/dashboard/tests -q   # 32 tests
 make lint
 ./scripts/validate.sh   # pytest, ruff, yamllint, helm, kustomize; skips missing tools
 ```
@@ -101,13 +101,21 @@ make lint
 
 ## Honest limitations
 
-Verified locally: 29 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, kubeconform strict validation, dashboard JSON validity.
+Verified locally: 32 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, kubeconform strict validation, dashboard JSON validity.
 Verified on a real kind cluster in GitHub Actions ([Kind integration run #3](https://github.com/abdullacaad/kubegitops/actions/runs/53170471590), 1 Jan 2027): Argo CD app-of-apps sync (dev/staging automatic, prod manual), all four services running in dev/staging/prod, ingress and port-forward smoke tests, Prometheus scraping the API (`up=1`), and a bad-image rollback with GitOps auto-sync restored. Evidence is uploaded as a workflow artifact on each run; see [docs/flagship-sprint.md](docs/flagship-sprint.md).
 Flagship Day 2 (2 Jan 2027): the dashboard's live mode is verified on the real kind cluster in CI
 ([Kind integration run #6](https://github.com/abdullacaad/kubegitops/actions/runs/53263482515)): the dashboard pod read
 3 Argo CD applications (Synced/Healthy), 12 workloads (all Healthy) and 20 events through its read-only
 ServiceAccount, with zero derived alerts. CI run #34 and Promote #34 also passed.
-Still not verified: HPA scaling under load, alert firing, GHCR image pulls from a cluster (CI loads locally built images into kind), Grafana against live data.
+Flagship Day 3 (2 Jan 2027): observability verified on the real kind cluster in CI
+([Kind integration run #11](https://github.com/abdullacaad/kubegitops/actions/runs/53272863155)):
+the Grafana dashboard is provisioned in-cluster and its datasource returns live Prometheus data
+(panel queries execute), a forced scale-to-zero made the ApiDown alert fire in Prometheus and
+arrive in Alertmanager before the API was restored to `up=1`, and HTTP load from an in-cluster
+load generator scaled the dev API above its starting replica count through the HPA
+(metrics-server). CI run #41 and Promote #41 also passed.
+Still not verified: GHCR image pulls from a cluster (CI loads locally built images into kind),
+alert notification delivery beyond Alertmanager's null receiver.
 The dashboard page itself has no login: it is ClusterIP-only with no ingress, so reach it by port-forward and do not expose it publicly.
 Its ClusterRole is intentionally cluster-scoped read-only so one dashboard can show all three environments; it cannot write anything or read secrets.
 The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.

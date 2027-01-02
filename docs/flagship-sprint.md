@@ -69,13 +69,30 @@ demonstrates a rollback. Evidence is uploaded as a workflow artifact.
   rendered console, saved as docs/screenshots/dashboard-live.png.
   Simulated screenshots stay labelled simulated.
 
-## Day 3 — observability that fires
+## Day 3 — observability that fires (done 2 Jan 2027)
 
-- Grafana dashboard verified against real Prometheus data in CI (query the
-  Grafana API or screenshot), Alertmanager routing tested with a forced
-  alert (scale API to zero in dev, watch ApiDown fire, restore)
-- HPA load test: generate traffic, record replica count change with
-  metrics-server, capture `kubectl get hpa` before/after as evidence
+- [x] Grafana dashboard verified against real Prometheus data in CI: the
+  dashboard JSON is now mounted in-cluster (configMapGenerator), the Grafana
+  API search finds `kubegitops-overview`, a datasource-proxy query returns
+  `up=1` for the dev API, and every panel query executes. Prometheus now
+  has an `alerting:` section pointing at Alertmanager (it was missing, so
+  alerts could never have been delivered).
+- [x] Alertmanager routing tested with a forced alert: GitOps auto-sync
+  paused (parent first), api-dev scaled to zero, ApiDown fired in
+  Prometheus and arrived in Alertmanager, then the API was restored and
+  reported `up=1` again. Alertmanager still uses a null receiver, so this
+  proves delivery to Alertmanager, not notification to a human.
+- [x] HPA load test: in-cluster HTTP load against svc/api-dev scaled the
+  dev API above its starting replica count via metrics-server;
+  `kubectl get hpa` before/after and pod metrics are in the evidence
+  artifact.
+- [x] Verified green: Kind integration run #11
+  (https://github.com/abdullacaad/kubegitops/actions/runs/53272863155),
+  CI #41 and Promote #41 on 58d5dd3; 32 pytest local. Two real failures
+  first: CI #40 hit a Docker Hub 502 building the api image, and Kind #10
+  timed out because Promote had advanced main past the workflow checkout,
+  so dev pods pulled an image tag never loaded into kind — the workflow
+  now also tags/loads image tags from main HEAD overlays.
 
 ## Day 4 — delivery hardening
 
