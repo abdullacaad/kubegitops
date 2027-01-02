@@ -39,7 +39,7 @@ env:
 jobs:
   kind-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -235,6 +235,129 @@ jobs:
           curl -sf http://127.0.0.1:19090/api/v1/targets || true
           exit 1
 
+      - name: Verify Grafana on real Prometheus data (Flagship Day 3)
+        run: |
+          set -euo pipefail
+          kubectl rollout status deployment/grafana -n monitoring --timeout=240s
+          kubectl rollout status deployment/alertmanager -n monitoring --timeout=240s
+          kubectl get pods -n monitoring -o wide
+          kubectl port-forward -n monitoring svc/grafana 13000:3000 >/tmp/pf-grafana.log 2>&1 &
+          pf_grafana=$!
+          trap 'kill $pf_grafana 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:13000/api/health >/dev/null && break; sleep 2; done
+          # Admin password is the local-only placeholder set in grafana.yaml.
+          auth="admin:CHANGE_ME_LOCAL_ONLY"
+          curl -sf -u "$auth" "http://127.0.0.1:13000/api/search?type=dash-db" \
+            | tee grafana-search.json
+          jq -e 'any(.[]; .uid == "kubegitops-overview")' grafana-search.json >/dev/null
+          echo "Grafana dashboard kubegitops-overview is provisioned"
+          # Datasource-proxy query proves Grafana -> Prometheus -> real scrape.
+          deadline=$((SECONDS + 240))
+          while [ $SECONDS -lt $deadline ]; do
+            result=$(curl -sf -u "$auth" -G \
+              http://127.0.0.1:13000/api/datasources/proxy/uid/prometheus/api/v1/query \
+              --data-urlencode 'query=up{job="kubegitops-api-dev"}' || true)
+            echo "$result"
+            if echo "$result" | grep -q '"value":\[[0-9.]*,"1"\]'; then
+              echo "Grafana datasource returns up=1 for kubegitops-api-dev"
+              break
+            fi
+            sleep 15
+          done
+          echo "$result" | grep -q '"value":\[[0-9.]*,"1"\]'
+          # Every panel query on the provisioned dashboard must execute.
+          curl -sf -u "$auth" http://127.0.0.1:13000/api/dashboards/uid/kubegitops-overview \
+            > grafana-dashboard.json
+          jq -r '.dashboard.panels[].targets[]?.expr' grafana-dashboard.json \
+            | while read -r q; do
+                echo "panel query: $q"
+                curl -sf -u "$auth" -G \
+                  http://127.0.0.1:13000/api/datasources/proxy/uid/prometheus/api/v1/query \
+                  --data-urlencode "query=$q" | jq -e '.status == "success"' >/dev/null
+              done
+          echo "GRAFANA VERIFIED: dashboard provisioned, datasource live, panel queries execute" \
+            | tee grafana-verify.txt
+
+      - name: Force ApiDown alert through to Alertmanager (Flagship Day 3)
+        run: |
+          set -euo pipefail
+          restore() {
+            kubectl scale deployment/api-dev -n kubegitops-dev --replicas=1 || true
+            kubectl patch application kubegitops-dev -n argocd --type merge \
+              -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}' || true
+            kubectl patch application kubegitops-app-of-apps -n argocd --type merge \
+              -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}' || true
+          }
+          trap restore EXIT
+          echo "Pausing GitOps auto-sync (parent first) so self-heal cannot undo the scale-to-zero"
+          kubectl patch application kubegitops-app-of-apps -n argocd --type=json \
+            -p='[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+          kubectl patch application kubegitops-dev -n argocd --type=json \
+            -p='[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+          echo "Scaling api-dev to zero (the HPA does not scale back up from zero)"
+          kubectl scale deployment/api-dev -n kubegitops-dev --replicas=0
+          kubectl port-forward -n monitoring svc/prometheus 19090:9090 >/tmp/pf-prom2.log 2>&1 &
+          pf_prom=$!
+          kubectl port-forward -n monitoring svc/alertmanager 19093:9093 >/tmp/pf-am.log 2>&1 &
+          pf_am=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:19090/-/ready >/dev/null && break; sleep 2; done
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:19093/-/ready >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:19090/api/v1/alertmanagers | tee alertmanagers.json
+          jq -e '.data.activeAlertmanagers | length > 0' alertmanagers.json >/dev/null
+          echo "Waiting for ApiDown to fire for kubegitops-api-dev (scrape 15s + for: 1m)"
+          deadline=$((SECONDS + 360))
+          firing=false
+          while [ $SECONDS -lt $deadline ]; do
+            curl -sf http://127.0.0.1:19090/api/v1/alerts > prometheus-alerts.json || true
+            if jq -e 'any(.data.alerts[]; .state == "firing"
+                        and .labels.alertname == "ApiDown"
+                        and .labels.job == "kubegitops-api-dev")' \
+                 prometheus-alerts.json >/dev/null 2>&1; then
+              firing=true
+              break
+            fi
+            sleep 15
+          done
+          cp prometheus-alerts.json prometheus-alerts-firing.json
+          jq '.data.alerts[] | {labels, state}' prometheus-alerts-firing.json
+          [ "$firing" = true ] || { echo "ApiDown never fired" >&2; exit 1; }
+          echo "Waiting for the alert to arrive in Alertmanager"
+          deadline=$((SECONDS + 180))
+          received=false
+          while [ $SECONDS -lt $deadline ]; do
+            curl -sf http://127.0.0.1:19093/api/v2/alerts > alertmanager-alerts.json || true
+            if jq -e 'any(.[]; .labels.alertname == "ApiDown"
+                        and .labels.job == "kubegitops-api-dev")' \
+                 alertmanager-alerts.json >/dev/null 2>&1; then
+              received=true
+              break
+            fi
+            sleep 10
+          done
+          cp alertmanager-alerts.json alertmanager-alerts-firing.json
+          jq '.[] | {labels, receivers, status}' alertmanager-alerts-firing.json
+          [ "$received" = true ] || { echo "Alertmanager never received ApiDown" >&2; exit 1; }
+          echo "ALERT FIRING VERIFIED: ApiDown fired in Prometheus and reached Alertmanager" \
+            | tee alert-verify.txt
+          echo "Restoring api-dev and GitOps auto-sync"
+          restore
+          trap - EXIT
+          kubectl rollout status deployment/api-dev -n kubegitops-dev --timeout=240s
+          echo "Waiting for the dev API target to report up=1 again"
+          deadline=$((SECONDS + 300))
+          while [ $SECONDS -lt $deadline ]; do
+            result=$(curl -sf -G http://127.0.0.1:19090/api/v1/query \
+              --data-urlencode 'query=up{job="kubegitops-api-dev"}' || true)
+            echo "$result"
+            if echo "$result" | grep -q '"value":\[[0-9.]*,"1"\]'; then
+              echo "api-dev restored: up=1"
+              break
+            fi
+            sleep 15
+          done
+          echo "$result" | grep -q '"value":\[[0-9.]*,"1"\]'
+          kill $pf_prom $pf_am 2>/dev/null || true
+
       - name: Rollback demo (bad image, then rollout undo, GitOps restored)
         run: |
           set -euo pipefail
@@ -277,6 +400,45 @@ jobs:
           echo "kubegitops-dev did not return to Synced/Healthy after rollback" >&2
           exit 1
 
+      - name: HPA load test (Flagship Day 3)
+        run: |
+          set -euo pipefail
+          kubectl get hpa -n kubegitops-dev | tee hpa-before.txt
+          before=$(kubectl get deployment api-dev -n kubegitops-dev \
+            -o jsonpath='{.spec.replicas}')
+          echo "api-dev replicas before load: ${before}"
+          cleanup() {
+            kubectl delete pod loadgen -n kubegitops-dev \
+              --ignore-not-found --wait=false >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          echo "Starting in-cluster HTTP load against svc/api-dev"
+          kubectl run loadgen -n kubegitops-dev --image=curlimages/curl:8.10.1 \
+            --restart=Never --command -- sh -c \
+            'for i in $(seq 16); do (while :; do curl -s -o /dev/null "http://api-dev:8000/api/items?[1-1000]"; done) & done; wait'
+          deadline=$((SECONDS + 420))
+          ready="${before}"
+          while [ $SECONDS -lt $deadline ]; do
+            kubectl get hpa -n kubegitops-dev
+            ready=$(kubectl get deployment api-dev -n kubegitops-dev \
+              -o jsonpath='{.status.readyReplicas}')
+            echo "readyReplicas=${ready:-0} (before=${before})"
+            if [ "${ready:-0}" -gt "${before}" ]; then break; fi
+            sleep 20
+          done
+          kubectl get hpa -n kubegitops-dev | tee hpa-after.txt
+          kubectl top pods -n kubegitops-dev | tee hpa-top-pods.txt || true
+          kubectl get deployment api-dev -n kubegitops-dev
+          if [ "${ready:-0}" -le "${before}" ]; then
+            echo "HPA did not scale api-dev above ${before} replicas under load" >&2
+            kubectl describe hpa -n kubegitops-dev || true
+            exit 1
+          fi
+          echo "HPA SCALED VERIFIED: api-dev ${before} -> ${ready} ready replicas under HTTP load" \
+            | tee hpa-verify.txt
+          cleanup
+          trap - EXIT
+
       - name: Collect evidence
         if: always()
         run: |
@@ -293,6 +455,10 @@ jobs:
           kubectl get events -A --sort-by=.lastTimestamp > evidence/events.txt 2>&1 || true
           cp dashboard-live-summary.txt evidence/ 2>/dev/null || true
           cp dashboard-live.png evidence/ 2>/dev/null || true
+          cp grafana-verify.txt grafana-search.json evidence/ 2>/dev/null || true
+          cp alert-verify.txt prometheus-alerts-firing.json evidence/ 2>/dev/null || true
+          cp alertmanager-alerts-firing.json evidence/ 2>/dev/null || true
+          cp hpa-before.txt hpa-after.txt hpa-top-pods.txt hpa-verify.txt evidence/ 2>/dev/null || true
           kubectl get clusterrole,clusterrolebinding -l app.kubernetes.io/name=dashboard > evidence/dashboard-rbac.txt 2>&1 || true
           cat evidence/argocd-applications.txt evidence/pods-dev.txt || true
 
