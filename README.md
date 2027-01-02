@@ -38,7 +38,9 @@ flowchart LR
 
 ## Dashboard
 
-![KubeGitOps Streamlit dashboard](docs/screenshots/dashboard.png)
+![KubeGitOps dashboard showing live cluster data](docs/screenshots/dashboard-live.png)
+
+Live mode on a real kind cluster (Kind integration run #8): 3/3 Argo CD applications Synced and Healthy. The older simulated-mode screenshot is docs/screenshots/dashboard.png.
 
 
 `docker compose up --build`, then open http://localhost:8501. In Compose it shows **simulated data, labelled as such**.

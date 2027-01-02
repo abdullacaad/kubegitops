@@ -63,10 +63,11 @@ demonstrates a rollback. Evidence is uploaded as a workflow artifact.
   0 alerts, 20 events; CI #34 and Promote #34 green; 29 pytest local.
   Run #5 first failed on a real bug: the Argo CD AppProject did not
   whitelist ClusterRole/ClusterRoleBinding, fixed in 05dfda7.
-- [ ] Screenshot of the rendered live dashboard: the run #6 screenshot
-  caught the Streamlit loading skeleton. scripts/screenshot-dashboard.mjs
-  (CDP, waits for the LIVE banner) replaces it; confirm on the next kind
-  run. Simulated screenshots stay labelled simulated.
+- [x] Screenshot of the rendered live dashboard: run #6 caught the
+  Streamlit loading skeleton, so scripts/screenshot-dashboard.mjs (CDP,
+  waits for the LIVE banner) replaced it; Kind run #8 captured the real
+  rendered console, saved as docs/screenshots/dashboard-live.png.
+  Simulated screenshots stay labelled simulated.
 
 ## Day 3 — observability that fires
 
