@@ -22,7 +22,7 @@ data:
         folder: KubeGitOps
         type: file
         options:
-          path: /var/lib/grafana/dashboards
+          path: /etc/grafana/dashboards
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -81,12 +81,18 @@ spec:
             - name: provisioning
               mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml
               subPath: dashboards.yml
+            - name: dashboards
+              mountPath: /etc/grafana/dashboards
+              readOnly: true
             - name: storage
               mountPath: /var/lib/grafana
       volumes:
         - name: provisioning
           configMap:
             name: grafana-provisioning
+        - name: dashboards
+          configMap:
+            name: grafana-dashboards
         - name: storage
           emptyDir: {}
 ---

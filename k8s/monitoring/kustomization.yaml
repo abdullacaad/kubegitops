@@ -6,3 +6,12 @@ resources:
   - prometheus.yaml
   - alertmanager.yaml
   - grafana.yaml
+# Kustomize cannot read files outside this directory, so the dashboard JSON
+# is copied here from observability/grafana/dashboards/ (a test asserts the
+# two copies stay identical).
+configMapGenerator:
+  - name: grafana-dashboards
+    files:
+      - kubegitops-overview.json
+generatorOptions:
+  disableNameSuffixHash: true
