@@ -32,6 +32,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: kubegitops-config
+            # Optional so the API starts before the secret exists; in a real
+            # deploy this comes from a SealedSecret (docs/secrets.md), never
+            # from plaintext in Git.
+            - secretRef:
+                name: kubegitops-secrets
+                optional: true
           env:
             - name: PORT
               value: "8000"

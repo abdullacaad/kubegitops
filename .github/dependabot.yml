@@ -1,0 +1,23 @@
+# Dependabot keeps pinned action SHAs, base images and Python packages from
+# going stale. Weekly, grouped where it keeps PR noise down.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories:
+      - /services/api
+      - /services/worker
+      - /services/frontend
+      - /services/dashboard
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directories:
+      - /services/api
+      - /services/worker
+      - /services/dashboard
+    schedule:
+      interval: weekly

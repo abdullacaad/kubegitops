@@ -20,7 +20,11 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    - ports:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
         - protocol: TCP
           port: 8080
 ---
@@ -36,14 +40,32 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    # Same-namespace callers: the frontend proxy, the CI load generator
+    # (kubectl run labels it run=loadgen; used by the HPA load test) and
+    # the NetworkPolicy enforcement probe's allowed twin.
     - from:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: frontend
+        - podSelector:
+            matchLabels:
+              run: loadgen
+        - podSelector:
+            matchLabels:
+              run: netpol-probe-allowed
       ports:
         - protocol: TCP
           port: 8000
-    - ports:
+    # Ingress-nginx routes /api straight to the API service, and Prometheus
+    # (monitoring namespace) scrapes /metrics. Nobody else gets in.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
         - protocol: TCP
           port: 8000
 ---
@@ -59,6 +81,31 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    - ports:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
         - protocol: TCP
-          port: 8081
+          port: 8001
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dashboard-ingress
+  namespace: kubegitops
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+  policyTypes:
+    - Ingress
+  ingress:
+    # Dashboard has no ingress route and no login; only same-namespace pods
+    # may reach it in-cluster. Humans use kubectl port-forward, which does
+    # not traverse NetworkPolicy.
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8501
