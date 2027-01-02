@@ -34,6 +34,7 @@ env:
   INGRESS_NGINX_VERSION: controller-v1.11.3
   ARGOCD_VERSION: v2.13.3
   METRICS_SERVER_VERSION: v0.7.2
+  SEALED_SECRETS_VERSION: v0.39.1
   IMAGE_PREFIX: ghcr.io/abdullacaad/kubegitops
 
 jobs:
@@ -41,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install kind
         run: |
@@ -130,34 +131,61 @@ jobs:
           kubectl apply -f argocd/projects/kubegitops-project.yaml
           kubectl apply -f argocd/app-of-apps.yaml
 
-      - name: Wait for Argo CD sync (prod synced manually, as designed)
+      - name: Wait for dev/staging auto-sync, prove prod manual gate (Day 4)
         run: |
           set -euo pipefail
+          # Dev and staging must reach Synced/Healthy on their own (automated
+          # sync). Prod has no automated syncPolicy, so while dev/staging are
+          # healthy prod must still be OutOfSync with nothing deployed: that
+          # is the manual gate, proven before anyone triggers the sync.
           deadline=$((SECONDS + 900))
-          prod_synced=false
           while [ $SECONDS -lt $deadline ]; do
             kubectl get applications -n argocd \
               -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status \
               --no-headers 2>/dev/null || true
-            if [ "$prod_synced" = false ] && kubectl get application kubegitops-prod -n argocd >/dev/null 2>&1; then
-              if kubectl patch application kubegitops-prod -n argocd --type merge \
-                   -p '{"operation":{"sync":{"syncOptions":["CreateNamespace=true"]}}}' >/dev/null 2>&1; then
-                echo "Triggered manual sync of kubegitops-prod"
-                prod_synced=true
-              fi
-            fi
             ok=true
-            for app in kubegitops-app-of-apps kubegitops-dev kubegitops-staging kubegitops-prod; do
+            for app in kubegitops-app-of-apps kubegitops-dev kubegitops-staging; do
               sync=$(kubectl get application "$app" -n argocd -o jsonpath='{.status.sync.status}' 2>/dev/null || echo Missing)
               health=$(kubectl get application "$app" -n argocd -o jsonpath='{.status.health.status}' 2>/dev/null || echo Missing)
               if [ "$sync" != "Synced" ] || [ "$health" != "Healthy" ]; then ok=false; fi
             done
-            if [ "$ok" = true ]; then echo "All Argo CD applications Synced + Healthy"; exit 0; fi
+            if [ "$ok" = true ]; then break; fi
             sleep 15
           done
-          echo "Timed out waiting for Argo CD applications" >&2
+          if [ "$ok" != true ]; then
+            echo "Timed out waiting for dev/staging auto-sync" >&2
+            kubectl get applications -n argocd -o yaml || true
+            kubectl get pods -A || true
+            exit 1
+          fi
+          prod_sync=$(kubectl get application kubegitops-prod -n argocd \
+            -o jsonpath='{.status.sync.status}')
+          prod_deploys=$(kubectl get deployments -n kubegitops-prod \
+            --no-headers 2>/dev/null | wc -l)
+          echo "PROD GATE: sync=${prod_sync} deployments=${prod_deploys} (before manual sync)" \
+            | tee prod-gate-verify.txt
+          if [ "$prod_sync" = "Synced" ] || [ "$prod_deploys" -ne 0 ]; then
+            echo "Prod deployed without a manual sync: gate broken" >&2
+            exit 1
+          fi
+          kubectl patch application kubegitops-prod -n argocd --type merge \
+            -p '{"operation":{"sync":{"syncOptions":["CreateNamespace=true"]}}}'
+          echo "Triggered manual sync of kubegitops-prod"
+          deadline=$((SECONDS + 600))
+          while [ $SECONDS -lt $deadline ]; do
+            sync=$(kubectl get application kubegitops-prod -n argocd \
+              -o jsonpath='{.status.sync.status}' 2>/dev/null || echo Missing)
+            health=$(kubectl get application kubegitops-prod -n argocd \
+              -o jsonpath='{.status.health.status}' 2>/dev/null || echo Missing)
+            echo "kubegitops-prod sync=${sync} health=${health}"
+            if [ "$sync" = "Synced" ] && [ "$health" = "Healthy" ]; then
+              echo "All Argo CD applications Synced + Healthy"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Timed out waiting for prod manual sync" >&2
           kubectl get applications -n argocd -o yaml || true
-          kubectl get pods -A || true
           exit 1
 
       - name: Verify workloads in all environments
@@ -170,6 +198,112 @@ jobs:
               kubectl rollout status "deployment/${svc}-${env}" -n "kubegitops-${env}" --timeout=120s
             done
           done
+
+      - name: Verify promoted image tags match overlays (Flagship Day 4)
+        run: |
+          set -euo pipefail
+          # Argo CD syncs main HEAD, so read overlay tags from there and
+          # assert each environment actually runs the tag Git says. After a
+          # staging promotion, staging and dev show the same full SHA tag.
+          git fetch --depth=1 origin main >/dev/null 2>&1 || true
+          : > promotion-verify.txt
+          for env in dev staging prod; do
+            overlay_tag=$(git show "FETCH_HEAD:k8s/overlays/${env}/kustomization.yaml" \
+              | grep 'newTag:' | head -1 \
+              | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/')
+            image=$(kubectl get deployment "api-${env}" -n "kubegitops-${env}" \
+              -o jsonpath='{.spec.template.spec.containers[0].image}')
+            echo "${env}: overlay=${overlay_tag} running=${image}" \
+              | tee -a promotion-verify.txt
+            case "${image}" in
+              *":${overlay_tag}") ;;
+              *) echo "Tag mismatch in ${env}" >&2; exit 1 ;;
+            esac
+          done
+
+      - name: NetworkPolicy enforcement probe (Flagship Day 4)
+        run: |
+          set -euo pipefail
+          # One allowed and one denied request to the dev API. The denied
+          # probe has no allow rule; if the CNI enforces NetworkPolicy its
+          # connection times out, while the allowed twin succeeds.
+          cleanup() {
+            kubectl delete pod netpol-probe-allowed netpol-probe-denied \
+              -n kubegitops-dev --ignore-not-found --wait=false \
+              >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          echo "Allowed probe (run=netpol-probe-allowed):"
+          kubectl run netpol-probe-allowed -n kubegitops-dev \
+            --image=curlimages/curl:8.10.1 --restart=Never --rm -i \
+            --command -- curl -sS --max-time 10 http://api-dev:8000/health \
+            | tee netpol-verify.txt
+          echo "Denied probe (no allow rule, expect timeout):"
+          if kubectl run netpol-probe-denied -n kubegitops-dev \
+               --image=curlimages/curl:8.10.1 --restart=Never --rm -i \
+               --command -- curl -sS --max-time 8 http://api-dev:8000/health \
+               >> netpol-verify.txt 2>&1; then
+            echo "DENIED PROBE REACHED THE API: NetworkPolicy not enforced" \
+              | tee -a netpol-verify.txt
+            exit 1
+          fi
+          echo "NETWORKPOLICY ENFORCED: allowed probe reached API, denied probe blocked" \
+            | tee -a netpol-verify.txt
+          cleanup
+          trap - EXIT
+
+      - name: Sealed Secrets end to end (Flagship Day 4)
+        run: |
+          set -euo pipefail
+          # Real flow, throwaway value: install the pinned controller, seal a
+          # secret for kubegitops-dev, apply only the SealedSecret, and prove
+          # the controller decrypted it and the API pod can consume the key.
+          # Only key names are printed, never values.
+          kubectl apply -f "https://github.com/bitnami-labs/sealed-secrets/releases/download/${SEALED_SECRETS_VERSION}/controller.yaml"
+          kubectl rollout status deployment/sealed-secrets-controller \
+            -n kube-system --timeout=240s
+          curl -fsSL -o /tmp/kubeseal.tar.gz \
+            "https://github.com/bitnami-labs/sealed-secrets/releases/download/${SEALED_SECRETS_VERSION}/kubeseal-${SEALED_SECRETS_VERSION#v}-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeseal.tar.gz -C /tmp kubeseal
+          sudo install -m 755 /tmp/kubeseal /usr/local/bin/kubeseal
+          kubeseal --version
+          demo_value="day4-demo-$(date +%s)"
+          kubectl create secret generic kubegitops-secrets \
+            -n kubegitops-dev \
+            --from-literal=API_TOKEN="${demo_value}" \
+            --from-literal=WEBHOOK_SECRET="${demo_value}" \
+            --dry-run=client -o yaml > /tmp/plain-secret.yaml
+          kubeseal --format yaml < /tmp/plain-secret.yaml > /tmp/sealed-secret.yaml
+          rm /tmp/plain-secret.yaml
+          grep -q "kind: SealedSecret" /tmp/sealed-secret.yaml
+          if grep -q "${demo_value}" /tmp/sealed-secret.yaml; then
+            echo "Plaintext leaked into SealedSecret" >&2; exit 1
+          fi
+          kubectl apply -f /tmp/sealed-secret.yaml
+          deadline=$((SECONDS + 180))
+          until kubectl get secret kubegitops-secrets -n kubegitops-dev \
+                  >/dev/null 2>&1; do
+            if [ $SECONDS -gt $deadline ]; then
+              echo "Controller did not decrypt SealedSecret" >&2
+              kubectl describe sealedsecret kubegitops-secrets \
+                -n kubegitops-dev || true
+              exit 1
+            fi
+            sleep 5
+          done
+          kubectl get secret kubegitops-secrets -n kubegitops-dev \
+            -o jsonpath='{.data}' | python3 -c \
+            'import json,sys; print("decrypted keys:", sorted(json.load(sys.stdin)))' \
+            | tee sealed-secrets-verify.txt
+          kubectl rollout restart deployment/api-dev -n kubegitops-dev
+          kubectl rollout status deployment/api-dev -n kubegitops-dev \
+            --timeout=180s
+          kubectl exec -n kubegitops-dev deployment/api-dev -- python3 -c \
+            'import os; print("API_TOKEN present in API pod:", bool(os.environ.get("API_TOKEN")))' \
+            | tee -a sealed-secrets-verify.txt
+          grep -q "API_TOKEN present in API pod: True" sealed-secrets-verify.txt
+          echo "SEALED SECRETS VERIFIED: ciphertext applied, controller decrypted, API consumes key" \
+            | tee -a sealed-secrets-verify.txt
 
       - name: Verify dashboard live cluster data (Flagship Day 2)
         run: |
@@ -482,12 +616,13 @@ jobs:
           cp alert-verify.txt prometheus-alerts-firing.json evidence/ 2>/dev/null || true
           cp alertmanager-alerts-firing.json evidence/ 2>/dev/null || true
           cp hpa-before.txt hpa-after.txt hpa-top-pods.txt hpa-verify.txt evidence/ 2>/dev/null || true
+          cp prod-gate-verify.txt promotion-verify.txt netpol-verify.txt sealed-secrets-verify.txt evidence/ 2>/dev/null || true
           kubectl get clusterrole,clusterrolebinding -l app.kubernetes.io/name=dashboard > evidence/dashboard-rbac.txt 2>&1 || true
           cat evidence/argocd-applications.txt evidence/pods-dev.txt || true
 
       - name: Upload evidence artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: kind-integration-evidence
           path: evidence/
