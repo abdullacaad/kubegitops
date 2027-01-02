@@ -179,9 +179,9 @@ jobs:
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
           echo "chrome: ${chrome:-none}"
           if [ -n "$chrome" ]; then
-            "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
-              --window-size=1600,1100 --virtual-time-budget=25000 \
-              --screenshot=dashboard-live.png http://127.0.0.1:18501/
+            # CDP driver waits for Streamlit to render; --virtual-time-budget
+            # screenshots the loading skeleton instead.
+            node scripts/screenshot-dashboard.mjs http://127.0.0.1:18501/ dashboard-live.png "$chrome"
             ls -la dashboard-live.png
           fi
 
