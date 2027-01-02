@@ -16,3 +16,7 @@ frontend:
     tag: "staging"
 ingress:
   host: staging.kubegitops.local
+
+dashboard:
+  image:
+    tag: "staging"

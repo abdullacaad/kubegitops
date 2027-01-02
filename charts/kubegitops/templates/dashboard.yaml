@@ -1,0 +1,131 @@
+{{- if .Values.dashboard.enabled }}
+{{- $fullname := printf "%s-dashboard" (include "kubegitops.fullname" .) -}}
+{{- $rbacName := printf "%s-%s-dashboard-reader" .Values.namespace .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- $saName := printf "%s-sa" $fullname -}}
+{{- if .Values.dashboard.rbac.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $saName | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "dashboard"
+automountServiceAccountToken: {{ .Values.dashboard.liveData }}
+---
+# Read-only live-data access (Flagship Day 2): get/list only, no secrets.
+# Cluster-scoped because one dashboard reads all three environment
+# namespaces plus Argo CD Applications; names carry namespace+release so
+# per-environment installs do not collide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $rbacName | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "dashboard"
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "services", "events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $rbacName | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "dashboard"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $rbacName | quote }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $saName | quote }}
+    namespace: {{ .Values.namespace | quote }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "dashboard"
+spec:
+  replicas: {{ .Values.dashboard.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: "dashboard"
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: "dashboard"
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      serviceAccountName: {{ if .Values.dashboard.rbac.create }}{{ $saName | quote }}{{ else }}{{ include "kubegitops.serviceAccountName" . | quote }}{{ end }}
+      automountServiceAccountToken: {{ .Values.dashboard.liveData }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dashboard
+          image: {{ printf "%s:%s" .Values.dashboard.image.repository .Values.dashboard.image.tag | quote }}
+          imagePullPolicy: {{ .Values.dashboard.image.pullPolicy | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.dashboard.service.port }}
+          env:
+            - name: DASHBOARD_LIVE_DATA
+              value: {{ .Values.dashboard.liveData | quote }}
+          resources:
+            {{- toYaml .Values.dashboard.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname | quote }}
+  namespace: {{ .Values.namespace | quote }}
+  labels:
+    {{- include "kubegitops.labels" . | nindent 4 }}
+    app.kubernetes.io/name: "dashboard"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: "dashboard"
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  ports:
+    - name: http
+      port: {{ .Values.dashboard.service.port }}
+      targetPort: http
+{{- end }}

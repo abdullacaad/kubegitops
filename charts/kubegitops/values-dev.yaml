@@ -16,3 +16,7 @@ frontend:
     tag: "dev"
 ingress:
   host: dev.kubegitops.local
+
+dashboard:
+  image:
+    tag: "dev"

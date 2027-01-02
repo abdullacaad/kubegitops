@@ -85,3 +85,25 @@ ingress:
   host: kubegitops.local
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+
+dashboard:
+  enabled: true
+  replicas: 1
+  image:
+    repository: ghcr.io/abdullacaad/kubegitops-dashboard
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  service:
+    port: 8501
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "384Mi"
+  # Live mode reads the Kubernetes API with a dedicated read-only
+  # ServiceAccount (get/list only). Set false for simulated data.
+  liveData: true
+  rbac:
+    create: true

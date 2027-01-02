@@ -38,28 +38,43 @@ def table(rows, empty):
 env = st.sidebar.selectbox("Environment", ["all", *data.ENVS])
 statuses = st.sidebar.multiselect("Health status", list(COLORS), placeholder="Any status")
 
-apps, live = data.get_apps(env), False
+# Data source, in order: live cluster (in-cluster ServiceAccount, Day 2),
+# live Argo CD API (apps only), then clearly labelled simulated data.
+apps, workloads, alerts, events = (data.get_apps(env), data.get_workloads(env),
+                                   data.get_alerts(env), data.get_events(env))
+mode = "simulated"
+if os.getenv("DASHBOARD_LIVE_DATA", "true").lower() != "false" and data.in_cluster():
+    try:
+        snap = data.fetch_cluster_snapshot(env)
+        apps, workloads, alerts, events = (snap["apps"], snap["workloads"],
+                                           snap["alerts"], snap["events"])
+        mode = "cluster"
+    except (OSError, ValueError, KeyError) as error:
+        st.error(f"Could not read the cluster ({type(error).__name__}). Showing simulated data.")
 server, token = os.getenv("ARGOCD_SERVER"), os.getenv("ARGOCD_TOKEN")
-if server and token:
+if mode == "simulated" and server and token:
     try:
         apps = [a for a in data.fetch_live_apps(server, token) if env in ("all", a["env"])]
-        live = True
+        mode = "argocd"
     except (OSError, ValueError, KeyError) as error:
         st.error(f"Could not read Argo CD ({type(error).__name__}). Showing simulated data.")
 
 st.markdown('<div class="hero"><h1>KubeGitOps console</h1>'
             "<p>What Git declares, and what each environment is doing</p></div>", unsafe_allow_html=True)
-if live:
+if mode == "cluster":
+    st.success("LIVE CLUSTER DATA: Argo CD applications, deployments, pods and events "
+               "read from the Kubernetes API. Alerts are derived from that real state.")
+elif mode == "argocd":
     st.warning("Applications are live from Argo CD. Workloads, alerts and events are still SIMULATED.")
 else:
     st.warning("SIMULATED DATA: nothing on this page comes from a real cluster.")
 
-alerts = data.get_alerts(env)
 s = data.summary(apps, alerts)
 cards([(INFO, f"{s['synced']}/{s['total']}", ["Apps synced"]),
        (OK, s["healthy"], ["Healthy"]),
        (BAD, s["degraded"], ["Degraded"]),
-       (WARN, s["alerts"], ["Alerts firing (simulated)"])], "card kpi")
+       (WARN, s["alerts"], ["Alerts firing" if mode == "cluster" else "Alerts firing (simulated)"])],
+      "card kpi")
 
 # Status filter applies to apps and workloads; headline counts cover the whole environment.
 shown = [a for a in apps if not statuses or a["health"] in statuses]
@@ -72,11 +87,11 @@ cards([(COLORS.get(a["health"], INFO), a["name"],
 
 workloads_tab, alerts_tab, events_tab = st.tabs(["Workloads", "Alert queue", "Sync events"])
 with workloads_tab:
-    table([w for w in data.get_workloads(env) if not statuses or w["status"] in statuses],
+    table([w for w in workloads if not statuses or w["status"] in statuses],
           "No workloads match these filters.")
 with alerts_tab:
     table(alerts, "No alerts firing in this environment.")
 with events_tab:
     query = st.text_input("Search log").lower()
-    lines = [f"{e['time']}  {e['level']:<5}  {e['service']}-{e['env']}  {e['message']}" for e in data.get_events(env)]
+    lines = [f"{e['time']}  {e['level']:<5}  {e['service']}-{e['env']}  {e['message']}" for e in events]
     st.code("\n".join(line for line in lines if query in line.lower()) or "No matching events.", language="log")
