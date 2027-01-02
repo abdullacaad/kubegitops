@@ -34,15 +34,17 @@ flowchart LR
 - [x] One-command kind bootstrap, verify, teardown scripts; Makefile
 - [x] Tests/validation: unit tests, helm lint/template, kustomize rendering, CI checks
 - [x] README, architecture and runbook docs
-- [x] Streamlit GitOps dashboard (simulated data by default)
+- [x] Streamlit GitOps dashboard: live cluster data in Kubernetes (read-only RBAC), simulated in Compose
 
 ## Dashboard
 
 ![KubeGitOps Streamlit dashboard](docs/screenshots/dashboard.png)
 
 
-`docker compose up --build`, then open http://localhost:8501. It shows apps, workloads, alerts and sync events, **simulated by default**.
-It is wired into Compose, `k8s/base` and CI, not yet the Helm chart. Details: [services/dashboard/README.md](services/dashboard/README.md).
+`docker compose up --build`, then open http://localhost:8501. In Compose it shows **simulated data, labelled as such**.
+In Kubernetes (Kustomize overlays and the Helm chart) the dashboard reads **real cluster state**: Argo CD Application
+sync/health, deployments, pods and events across dev/staging/prod, through a dedicated read-only ServiceAccount
+(get/list only, no secrets). Alerts are derived from that observed state. Details: [services/dashboard/README.md](services/dashboard/README.md).
 
 ## Quickstart
 
@@ -84,7 +86,7 @@ docs/                             architecture, runbook, argocd, ci-cd, observab
 ## Testing and validation
 
 ```bash
-python -m pytest services/api/tests services/worker/tests services/dashboard/tests -q   # 20 tests
+python -m pytest services/api/tests services/worker/tests services/dashboard/tests -q   # 29 tests
 make lint
 ./scripts/validate.sh   # pytest, ruff, yamllint, helm, kustomize; skips missing tools
 ```
@@ -97,9 +99,16 @@ make lint
 
 ## Honest limitations
 
-Verified locally: 20 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, kubeconform strict validation, dashboard JSON validity.
+Verified locally: 29 pytest, ruff, yamllint, `helm lint`/`helm template` (all values files), `kubectl kustomize` for base, all overlays, `argocd/` and `k8s/monitoring/`, kubeconform strict validation, dashboard JSON validity.
 Verified on a real kind cluster in GitHub Actions ([Kind integration run #3](https://github.com/abdullacaad/kubegitops/actions/runs/53170471590), 1 Jan 2027): Argo CD app-of-apps sync (dev/staging automatic, prod manual), all four services running in dev/staging/prod, ingress and port-forward smoke tests, Prometheus scraping the API (`up=1`), and a bad-image rollback with GitOps auto-sync restored. Evidence is uploaded as a workflow artifact on each run; see [docs/flagship-sprint.md](docs/flagship-sprint.md).
-Still not verified: HPA scaling under load, alert firing, GHCR image pulls from a cluster (CI loads locally built images into kind), Grafana against live data. The dashboard still shows simulated data by default. The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
+Flagship Day 2 (2 Jan 2027): the dashboard's live mode is verified on the real kind cluster in CI
+([Kind integration run #6](https://github.com/abdullacaad/kubegitops/actions/runs/53263482515)): the dashboard pod read
+3 Argo CD applications (Synced/Healthy), 12 workloads (all Healthy) and 20 events through its read-only
+ServiceAccount, with zero derived alerts. CI run #34 and Promote #34 also passed.
+Still not verified: HPA scaling under load, alert firing, GHCR image pulls from a cluster (CI loads locally built images into kind), Grafana against live data.
+The dashboard page itself has no login: it is ClusterIP-only with no ingress, so reach it by port-forward and do not expose it publicly.
+Its ClusterRole is intentionally cluster-scoped read-only so one dashboard can show all three environments; it cannot write anything or read secrets.
+The prod overlay is production-style local configuration. No real secrets are committed; Grafana/Argo CD local placeholder credentials must be changed before any non-local use.
 
 ## Licence
 

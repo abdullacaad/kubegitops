@@ -70,3 +70,35 @@ real-cluster evidence runs in GitHub Actions instead.
 Days 2-5: dashboard on real Argo CD/Kubernetes data + Helm dashboard,
 Grafana/alert firing + HPA load test, promotion end to end + policy
 hardening, evidence pack + README rewrite. Detail in docs/flagship-sprint.md.
+
+## Flagship Sprint Day 2 (2 Jan 2027)
+Dashboard on real data + Helm dashboard. Built via AI rotation: Claude
+drafted the live-cluster data layer, Gemini drafted the Helm dashboard
+template (probe/selector bugs fixed during integration), ChatGPT reviewed
+the RBAC design (cross-environment read is intentional; no-login page
+documented as a limitation, ClusterIP/port-forward only).
+- services/dashboard/data.py: fetch_cluster_snapshot reads Argo CD
+  Applications + deployments/pods/services/events in all three
+  environments via the Kubernetes API (stdlib only, CA-verified, mounted
+  token never sent to an overridden URL). Alerts derived from observed
+  state. Simulated fallback stays labelled; Argo-API-only mode kept.
+- Read-only RBAC (get/list, no secrets): Kustomize base
+  dashboard-rbac.yaml (per-env ServiceAccount/ClusterRole/Binding via
+  nameSuffix) and Helm templates/dashboard.yaml (dashboard.enabled,
+  liveData, rbac.create toggles; chart now renders 16 kinds).
+- Real bug found by the cluster: Kind run #5 failed sync because the
+  Argo CD AppProject did not whitelist ClusterRole/ClusterRoleBinding.
+  Fixed in argocd/projects/kubegitops-project.yaml (05dfda7).
+- Verified: 29 pytest local (was 20), ruff/yamllint clean, helm
+  lint/template all values, kubectl kustomize all overlays (20 kinds
+  each), Streamlit AppTest simulated mode. GitHub CI #34 passed,
+  Promote #34 passed, Kind integration run #6 passed
+  (https://github.com/abdullacaad/kubegitops/actions/runs/53263482515):
+  dashboard pod read 3 Argo CD apps Synced/Healthy, 12 workloads
+  Healthy, 0 derived alerts, 20 events. Evidence artifact downloaded;
+  dashboard-live-summary.txt matches. The CI screenshot caught the
+  Streamlit loading skeleton, so scripts/screenshot-dashboard.mjs now
+  drives Chrome over CDP and waits for the rendered banner (best-effort
+  step; retest on next kind run).
+Days 3-5 next: Grafana/alert firing + HPA load, promotion + hardening,
+evidence pack. Detail in docs/flagship-sprint.md.

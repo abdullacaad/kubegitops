@@ -48,15 +48,25 @@ demonstrates a rollback. Evidence is uploaded as a workflow artifact.
       Argo CD Synced/Healthy in dev/staging/prod, smoke tests, Prometheus
       up=1, rollback demo passed. README limitations updated to match.
 
-## Day 2 — dashboard on real data
+## Day 2 — dashboard on real data (done 2 Jan 2027)
 
-- Replace simulated dashboard data with live reads: Argo CD Application
-  status and Kubernetes pod/deployment state (in-cluster service account
-  with least-privilege RBAC, read-only), keeping a clearly labelled
-  simulated fallback for local Compose use
-- Add the dashboard to the Helm chart (currently Kustomize/Compose only)
-- Screenshot the dashboard showing real cluster state from the CI run or a
-  local kind run; keep simulated screenshots labelled
+- [x] Live reads: Argo CD Application status and Kubernetes
+  deployment/pod/service/event state across dev/staging/prod, in-cluster
+  ServiceAccount with read-only RBAC (get/list, no secrets), clearly
+  labelled simulated fallback for local Compose use. Alerts derived from
+  observed state.
+- [x] Dashboard added to the Helm chart (templates/dashboard.yaml,
+  liveData/rbac toggles; 16 kinds rendered per values file)
+- [x] Verified on the real kind cluster in CI: Kind integration run #6
+  (https://github.com/abdullacaad/kubegitops/actions/runs/53263482515)
+  dashboard pod read 3 apps Synced/Healthy, 12 workloads Healthy,
+  0 alerts, 20 events; CI #34 and Promote #34 green; 29 pytest local.
+  Run #5 first failed on a real bug: the Argo CD AppProject did not
+  whitelist ClusterRole/ClusterRoleBinding, fixed in 05dfda7.
+- [ ] Screenshot of the rendered live dashboard: the run #6 screenshot
+  caught the Streamlit loading skeleton. scripts/screenshot-dashboard.mjs
+  (CDP, waits for the LIVE banner) replaces it; confirm on the next kind
+  run. Simulated screenshots stay labelled simulated.
 
 ## Day 3 — observability that fires
 
