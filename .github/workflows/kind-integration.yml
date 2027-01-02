@@ -60,6 +60,16 @@ jobs:
           # CI passes, and Argo CD syncs main, so that tag must exist locally.
           overlay_tags=$(grep -h 'newTag:' k8s/overlays/*/kustomization.yaml \
             | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/' | sort -u)
+          # Argo CD syncs main HEAD, which the Promote workflow may have
+          # advanced past this checkout (dev tag = a newer commit SHA).
+          # Tag/load those images too, or dev pods ImagePullBackOff on
+          # private GHCR packages (Kind run #10, 2 Jan 2027).
+          git fetch --depth=1 origin main >/dev/null 2>&1 || true
+          main_tags=$(for env in dev staging prod; do
+              git show "FETCH_HEAD:k8s/overlays/${env}/kustomization.yaml" 2>/dev/null
+            done | grep 'newTag:' \
+            | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/' | sort -u)
+          overlay_tags=$(printf '%s\n%s\n' "${overlay_tags}" "${main_tags}" | sort -u)
           echo "Overlay image tags: ${overlay_tags}"
           for svc in api worker frontend dashboard; do
             docker build -t "${IMAGE_PREFIX}-${svc}:dev" "services/${svc}"
@@ -75,7 +85,20 @@ jobs:
           kind create cluster --config kind/cluster-config.yaml --wait 120s
           overlay_tags=$(grep -h 'newTag:' k8s/overlays/*/kustomization.yaml \
             | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/' | sort -u)
+          # Argo CD syncs main HEAD, which the Promote workflow may have
+          # advanced past this checkout (dev tag = a newer commit SHA).
+          # Tag/load those images too, or dev pods ImagePullBackOff on
+          # private GHCR packages (Kind run #10, 2 Jan 2027).
+          git fetch --depth=1 origin main >/dev/null 2>&1 || true
+          main_tags=$(for env in dev staging prod; do
+              git show "FETCH_HEAD:k8s/overlays/${env}/kustomization.yaml" 2>/dev/null
+            done | grep 'newTag:' \
+            | sed -E 's/.*newTag:[[:space:]]*"?([^"]+)"?.*/\1/' | sort -u)
+          overlay_tags=$(printf '%s\n%s\n' "${overlay_tags}" "${main_tags}" | sort -u)
           for svc in api worker frontend dashboard; do
+            for tag in ${overlay_tags}; do
+              docker tag "${IMAGE_PREFIX}-${svc}:dev" "${IMAGE_PREFIX}-${svc}:${tag}" || true
+            done
             refs="${IMAGE_PREFIX}-${svc}:dev ${IMAGE_PREFIX}-${svc}:staging"
             refs="${refs} ${IMAGE_PREFIX}-${svc}:0.1.0 ${IMAGE_PREFIX}-${svc}:${GITHUB_SHA}"
             for tag in ${overlay_tags}; do refs="${refs} ${IMAGE_PREFIX}-${svc}:${tag}"; done
