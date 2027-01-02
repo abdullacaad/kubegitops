@@ -1,5 +1,9 @@
 FROM nginx:alpine
 
+# The base image lags Alpine security fixes (busybox HIGH CVEs); upgrade
+# OS packages at build time so the Trivy HIGH gate scans patched packages.
+RUN apk upgrade --no-cache
+
 # nginx.conf is a template: __API_UPSTREAM__ is substituted at container start
 # from API_UPSTREAM (default api:8000 for Docker Compose; Kubernetes overlays
 # set it to the environment's API service, e.g. api-dev...svc.cluster.local:8000).
